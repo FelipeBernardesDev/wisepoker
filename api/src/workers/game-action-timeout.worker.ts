@@ -4,6 +4,8 @@ import {
     scheduleActionTimeout,
     scheduleHandHistory,
     scheduleHandTransition,
+    schedulePersistSnapshot,
+    scheduleSettleHand,
 } from '@/queues/game-queues.js'
 import { withLock } from '@/lib/redis.js'
 import { prisma } from '@/lib/prisma.js'
@@ -50,6 +52,14 @@ export async function processActionTimeout(job: Job<ActionTimeoutJobData>): Prom
             return
         }
 
+        // Capture pre-action stacks for net change calculation
+        const preActionStacks: Record<string, number> = {}
+        for (const p of view.players) {
+            if (p) {
+                preActionStacks[p.id] = p.stack
+            }
+        }
+
         // Execute TIMEOUT action natively on the engine
         try {
             engine.act({
@@ -77,7 +87,11 @@ export async function processActionTimeout(job: Job<ActionTimeoutJobData>): Prom
         const updatedView = engine.view()
 
         // If another player must act next
-        if (updatedView.actionTo !== null && updatedView.actionTo !== undefined) {
+        if (
+            updatedView.actionTo !== null &&
+            updatedView.actionTo !== undefined &&
+            !(updatedView.winners && updatedView.winners.length > 0)
+        ) {
             const nextPlayer = updatedView.players[updatedView.actionTo]
             if (nextPlayer) {
                 const timeoutMs = (config.actionTimeoutSeconds ?? 15) * 1000
@@ -94,30 +108,69 @@ export async function processActionTimeout(job: Job<ActionTimeoutJobData>): Prom
 
         // If hand has completed (winners determined)
         if (updatedView.winners && updatedView.winners.length > 0) {
+            const handId = updatedView.handId ?? String(updatedView.handNumber)
+            const rakeThisHand = updatedView.rakeThisHand ?? 0
+
             tableManager.broadcastEvent(tableId, {
                 type: 'HAND_FINISHED',
                 tableId,
-                winners: updatedView.winners,
-                rake: updatedView.rakeThisHand ?? 0,
-            })
-
-            // Schedule asynchronous hand history persistence and rake settlement
-            await scheduleHandHistory({
-                tableId,
-                handId: updatedView.handId ?? String(updatedView.handNumber),
                 handNumber: updatedView.handNumber,
-                rakeAmount: updatedView.rakeThisHand ?? 0,
-                currency: table.currency,
-                winners: updatedView.winners.map((w) => ({
-                    seat: w.seat,
-                    amount: w.amount,
-                    hand: w.hand ? JSON.stringify(w.hand) : null,
-                    handRank: w.handRank ?? null,
-                })),
+                winners: updatedView.winners,
+                board: updatedView.board,
+                pots: updatedView.pots,
+                rake: rakeThisHand,
             })
 
-            // Schedule next hand with 4s delay
-            await scheduleHandTransition({ tableId }, 4000)
+            // Calculate player net changes
+            const playerNetChanges: Record<string, string> = {}
+            for (const p of updatedView.players) {
+                if (!p) continue
+                const preStack = preActionStacks[p.id]
+                if (preStack === undefined) continue
+                const netChange = p.stack - preStack
+                if (netChange !== 0) {
+                    playerNetChanges[p.id] = String(netChange)
+                }
+            }
+
+            // Dispatch all post-hand workers
+            await Promise.allSettled([
+                scheduleSettleHand({
+                    tableId,
+                    handId,
+                    currency: table.currency,
+                    playerNetChanges,
+                    rakeTotal: String(rakeThisHand),
+                }),
+                scheduleHandHistory({
+                    tableId,
+                    handId,
+                    handNumber: updatedView.handNumber,
+                    rakeAmount: rakeThisHand,
+                    currency: table.currency,
+                    winners: updatedView.winners.map((w: any) => ({
+                        seat: w.seat,
+                        amount: w.amount,
+                        hand: w.hand ? JSON.stringify(w.hand) : null,
+                        handRank: w.handRank ?? null,
+                    })),
+                }),
+                schedulePersistSnapshot({
+                    tableId,
+                    snapshot: {
+                        handNumber: updatedView.handNumber,
+                        players: updatedView.players,
+                        buttonSeat: updatedView.buttonSeat,
+                        timestamp: Date.now(),
+                    },
+                }),
+                scheduleHandTransition({ tableId }, 4000),
+            ])
+
+            logger.info(
+                { tableId, handId, handNumber: updatedView.handNumber, rake: rakeThisHand },
+                'Timeout triggered hand finish — workers dispatched',
+            )
         }
     })
 }

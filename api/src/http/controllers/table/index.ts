@@ -16,8 +16,14 @@ import {
 } from '@/services/table/index.js'
 import { FastifyReply, FastifyRequest } from 'fastify'
 import { tableManager } from '@/game/table-manager.js'
+import { processPlayerAction, type PlayerActionType } from '@/game/action-handler.js'
 import { prisma } from '@/lib/prisma.js'
+import { logger } from '@/lib/logger.js'
 import type { WebSocket } from 'ws'
+
+const VALID_ACTIONS = new Set<PlayerActionType>([
+    'FOLD', 'CHECK', 'CALL', 'BET', 'RAISE', 'ALL_IN', 'SHOW', 'MUCK', 'TIME_BANK',
+])
 
 export async function createTableController(
     request: FastifyRequest<{ Body: CreateTableInput }>,
@@ -162,9 +168,13 @@ export async function tableWebSocketHandler(
     socket.on('message', (raw) => {
         try {
             const message = JSON.parse(raw.toString())
+
             if (message.type === 'PING') {
                 socket.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() }))
-            } else if (message.type === 'GET_STATE') {
+                return
+            }
+
+            if (message.type === 'GET_STATE') {
                 const currentState = tableManager.getView(tableId, config, userId)
                 socket.send(
                     JSON.stringify({
@@ -173,7 +183,65 @@ export async function tableWebSocketHandler(
                         state: currentState,
                     }),
                 )
+                return
             }
+
+            // Player game actions: FOLD, CHECK, CALL, BET, RAISE, ALL_IN, SHOW, MUCK, TIME_BANK
+            if (message.type === 'ACTION') {
+                const actionType = message.action?.toUpperCase() as PlayerActionType | undefined
+                if (!actionType || !VALID_ACTIONS.has(actionType)) {
+                    socket.send(
+                        JSON.stringify({
+                            type: 'ACTION_REJECTED',
+                            error: `Invalid action. Valid actions: ${[...VALID_ACTIONS].join(', ')}`,
+                        }),
+                    )
+                    return
+                }
+
+                processPlayerAction(tableId, userId, {
+                    type: actionType,
+                    amount: typeof message.amount === 'number' ? message.amount : undefined,
+                })
+                    .then((result) => {
+                        if (!result.success) {
+                            socket.send(
+                                JSON.stringify({
+                                    type: 'ACTION_REJECTED',
+                                    action: actionType,
+                                    error: result.error,
+                                }),
+                            )
+                        } else {
+                            socket.send(
+                                JSON.stringify({
+                                    type: 'ACTION_ACCEPTED',
+                                    action: actionType,
+                                    handFinished: result.handFinished ?? false,
+                                }),
+                            )
+                        }
+                    })
+                    .catch((err) => {
+                        logger.error({ err, tableId, userId, action: actionType }, 'Unhandled error in action processing')
+                        socket.send(
+                            JSON.stringify({
+                                type: 'ACTION_REJECTED',
+                                action: actionType,
+                                error: 'Internal server error',
+                            }),
+                        )
+                    })
+                return
+            }
+
+            // Unknown message type
+            socket.send(
+                JSON.stringify({
+                    type: 'ERROR',
+                    message: `Unknown message type: ${message.type}`,
+                }),
+            )
         } catch {
             socket.send(
                 JSON.stringify({
