@@ -118,10 +118,10 @@ export async function getTableStateController(
 
 export async function tableWebSocketHandler(
     socket: WebSocket,
-    request: FastifyRequest<{ Params: GetTableParams }>,
+    request: FastifyRequest,
 ) {
     const { id: userId } = request.server.getCurrentUser(request)
-    const { id: tableId } = request.params
+    const { id: tableId } = request.params as GetTableParams
 
     const table = await prisma.table.findUnique({
         where: { publicId: tableId },

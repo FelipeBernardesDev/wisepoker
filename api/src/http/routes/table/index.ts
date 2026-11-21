@@ -259,24 +259,23 @@ export async function getTableStateRoute(app: FastifyInstance) {
 }
 
 export async function tableWebSocketRoute(app: FastifyInstance) {
-    app.get(
-        '/:id/ws',
-        {
-            websocket: true,
-            onRequest: [app.authenticate],
-            schema: {
-                tags: ['Tables'],
-                summary: 'Connect to poker table real-time WebSocket',
-                description:
-                    'Establishes a bi-directional WebSocket connection for live table updates, seated player notifications, and real-time game events.',
-                security: [
-                    {
-                        cookieAuth: [],
-                    },
-                ],
-                params: getTableParamsSchema,
-            },
+    app.route({
+        method: 'GET',
+        url: '/:id/ws',
+        websocket: true,
+        onRequest: [app.authenticate],
+        schema: {
+            tags: ['Tables'],
+            summary: 'Connect to poker table real-time WebSocket',
+            description:
+                'Establishes a bi-directional WebSocket connection for live table updates, seated player notifications, and real-time game events.',
+            security: [
+                {
+                    cookieAuth: [],
+                },
+            ],
+            params: getTableParamsSchema,
         },
-        tableWebSocketHandler,
-    )
+        handler: tableWebSocketHandler,
+    })
 }

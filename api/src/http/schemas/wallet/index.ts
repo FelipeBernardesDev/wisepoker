@@ -27,6 +27,8 @@ export const ledgerEntrySchema = z.object({
         z.literal('CASH_OUT'),
         z.literal('RAKE'),
         z.literal('FREE_CLAIM'),
+        z.literal('HAND_WIN'),
+        z.literal('HAND_LOSS'),
     ]),
     referenceId: z.string().nullable(),
     account: z.object({
@@ -48,6 +50,8 @@ export const getLedgerQuerySchema = z.object({
             z.literal('CASH_OUT'),
             z.literal('RAKE'),
             z.literal('FREE_CLAIM'),
+            z.literal('HAND_WIN'),
+            z.literal('HAND_LOSS'),
         ])
         .optional(),
 })

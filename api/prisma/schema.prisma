@@ -38,6 +38,8 @@ enum TxType {
   CASH_OUT
   RAKE
   FREE_CLAIM
+  HAND_WIN
+  HAND_LOSS
 }
 
 enum TableStatus {
@@ -140,6 +142,9 @@ model Table {
 
   // Configuração da mesa: { smallBlind, bigBlind, minBuyIn, maxBuyIn, maxPlayers }
   config Json
+
+  // Snapshot da mesa para recuperação em caso de reinício (write-behind)
+  state Json?
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
