@@ -243,42 +243,8 @@ describe('Game Workers with Redlock & BullMQ', () => {
         })
     })
 
-    describe('HandHistoryWorker (game-hand-history & Rake Settlement)', () => {
-        it('should skip settlement if rakeAmount is 0', async () => {
-            const mockJob = {
-                data: {
-                    tableId,
-                    handId: 'hand-1',
-                    handNumber: 1,
-                    rakeAmount: 0,
-                    currency: 'PLAY' as const,
-                    winners: [],
-                },
-            } as any
-
-            await processHandHistory(mockJob)
-
-            expect(prisma.$transaction).not.toHaveBeenCalled()
-        })
-
-        it('should credit HOUSE account with rake using Redlock and double-entry ledger', async () => {
-            const mockTx = {
-                account: {
-                    findFirst: vi.fn().mockResolvedValueOnce({
-                        id: 99,
-                        type: 'HOUSE',
-                        currency: 'PLAY',
-                        balance: 10000n,
-                    }),
-                    update: vi.fn().mockResolvedValueOnce({ id: 99, balance: 10050n }),
-                },
-                ledgerEntry: {
-                    create: vi.fn().mockResolvedValueOnce({ id: 1 }),
-                },
-            }
-
-            vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) => fn(mockTx))
-
+    describe('HandHistoryWorker (game-hand-history)', () => {
+        it('should process hand history without duplicating financial settlement', async () => {
             const mockJob = {
                 data: {
                     tableId,
@@ -292,38 +258,8 @@ describe('Game Workers with Redlock & BullMQ', () => {
 
             await processHandHistory(mockJob)
 
-            // Assert Redlock acquisition on settlement resource
-            expect(redisModule.withLock).toHaveBeenCalledWith(
-                `lock:table:settlement:${tableId}`,
-                10000,
-                expect.any(Function),
-            )
-
-            // Assert HOUSE account query by HOUSE_EMAIL
-            expect(mockTx.account.findFirst).toHaveBeenCalledWith({
-                where: {
-                    type: 'HOUSE',
-                    currency: 'PLAY',
-                    user: { email: HOUSE_EMAIL },
-                },
-            })
-
-            // Assert rake credited to HOUSE account
-            expect(mockTx.account.update).toHaveBeenCalledWith({
-                where: { id: 99 },
-                data: { balance: { increment: 50n } },
-            })
-
-            // Assert RAKE ledger entry created
-            expect(mockTx.ledgerEntry.create).toHaveBeenCalledWith({
-                data: {
-                    accountId: 99,
-                    transactionId: expect.any(String),
-                    amount: 50n,
-                    type: 'RAKE',
-                    referenceId: tableId,
-                },
-            })
+            // Financial settlement (rake + net changes) is handled exclusively by SettleHandWorker
+            expect(prisma.$transaction).not.toHaveBeenCalled()
         })
     })
 

@@ -143,7 +143,8 @@ export async function processPlayerAction(
 
         // 7. Check if hand finished (winners determined)
         if (updatedView.winners && updatedView.winners.length > 0) {
-            return await handleHandFinished(tableId, table.currency, config, engine, updatedView, preActionStacks)
+            const startStacks = tableManager.getHandStartStacks(tableId) ?? preActionStacks
+            return await handleHandFinished(tableId, table.currency, updatedView, startStacks)
         }
 
         // 8. Hand continues → schedule next player's action timeout
@@ -169,11 +170,9 @@ export async function processPlayerAction(
 /**
  * Handle hand completion: calculate net changes, dispatch workers.
  */
-async function handleHandFinished(
+export async function handleHandFinished(
     tableId: string,
     currency: string,
-    config: TableConfig,
-    engine: PokerEngine,
     view: ReturnType<PokerEngine['view']>,
     preHandStacks: Record<string, number>,
 ): Promise<ActionResult> {

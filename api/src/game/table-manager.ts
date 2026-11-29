@@ -11,6 +11,7 @@ export interface TableConnection {
 export class TableManager {
     private engines: Map<string, PokerEngine> = new Map()
     private connections: Map<string, Set<TableConnection>> = new Map()
+    private handStartStacks: Map<string, Record<string, number>> = new Map()
 
     public getOrCreateEngine(tableId: string, config: TableConfig): PokerEngine {
         let engine = this.engines.get(tableId)
@@ -106,6 +107,23 @@ export class TableManager {
         return engine.view(viewingPlayerId)
     }
 
+    public recordHandStartStacks(tableId: string): void {
+        const engine = this.engines.get(tableId)
+        if (!engine) return
+        const view = engine.view()
+        const stacks: Record<string, number> = {}
+        for (const player of view.players) {
+            if (player) {
+                stacks[player.id] = player.stack
+            }
+        }
+        this.handStartStacks.set(tableId, stacks)
+    }
+
+    public getHandStartStacks(tableId: string): Record<string, number> | undefined {
+        return this.handStartStacks.get(tableId)
+    }
+
     public addConnection(tableId: string, socket: WebSocket, userId: string): void {
         let tableConns = this.connections.get(tableId)
         if (!tableConns) {
@@ -191,6 +209,7 @@ export class TableManager {
         }
         this.connections.clear()
         this.engines.clear()
+        this.handStartStacks.clear()
     }
 }
 

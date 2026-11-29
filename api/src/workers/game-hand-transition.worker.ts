@@ -46,6 +46,7 @@ export async function processHandTransition(job: Job<HandTransitionJobData>): Pr
         }
 
         try {
+            tableManager.recordHandStartStacks(tableId)
             engine.deal()
             logger.info({ tableId, handNumber: engine.view().handNumber }, 'Dealt new hand')
         } catch (err: any) {

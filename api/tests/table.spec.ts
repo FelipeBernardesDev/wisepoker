@@ -39,6 +39,11 @@ vi.mock('../src/lib/prisma.js', () => ({
     },
 }))
 
+vi.mock('../src/queues/game-queues.js', () => ({
+    scheduleHandTransition: vi.fn().mockResolvedValue('job-transition'),
+    schedulePersistSnapshot: vi.fn().mockResolvedValue('job-snapshot'),
+}))
+
 describe('Table Service', () => {
     beforeEach(() => {
         vi.clearAllMocks()

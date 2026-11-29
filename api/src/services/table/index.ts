@@ -9,6 +9,8 @@ import { prisma } from '@/lib/prisma.js'
 import { PokerEngine } from '@pokertools/engine'
 import { randomUUID } from 'node:crypto'
 import { tableManager } from '@/game/table-manager.js'
+import { scheduleHandTransition, schedulePersistSnapshot } from '@/queues/game-queues.js'
+import { logger } from '@/lib/logger.js'
 
 export async function createTableService(data: CreateTableInput) {
     const { name, currency, config } = data
@@ -277,6 +279,28 @@ export async function buyInService({ tableId, userId, amount, seat }: BuyInInput
             },
         })
 
+        // Se houver >= 2 jogadores com fichas e nenhuma mão ativa, agenda início da mão
+        const view = tableManager.getView(tableId, config)
+        const activePlayers = view.players.filter((p) => p !== null && p !== undefined && p.stack > 0)
+        if (activePlayers.length >= 2 && (view.actionTo === null || view.actionTo === undefined)) {
+            scheduleHandTransition({ tableId }, 2000).catch((err) => {
+                logger.warn({ err, tableId }, 'Failed to schedule initial hand transition after buy-in')
+            })
+        }
+
+        // Persiste snapshot da mesa em background
+        schedulePersistSnapshot({
+            tableId,
+            snapshot: {
+                handNumber: view.handNumber,
+                players: view.players,
+                buttonSeat: view.buttonSeat,
+                timestamp: Date.now(),
+            },
+        }).catch((err) => {
+            logger.warn({ err, tableId }, 'Failed to schedule snapshot persistence after buy-in')
+        })
+
         return {
             transactionId,
             tableId: table.publicId,
@@ -396,6 +420,19 @@ export async function leaveTableService({ tableId, userId }: LeaveTableInput) {
             type: 'PLAYER_LEFT',
             tableId,
             userId,
+        })
+
+        const view = tableManager.getView(tableId, config)
+        schedulePersistSnapshot({
+            tableId,
+            snapshot: {
+                handNumber: view.handNumber,
+                players: view.players,
+                buttonSeat: view.buttonSeat,
+                timestamp: Date.now(),
+            },
+        }).catch((err) => {
+            logger.warn({ err, tableId }, 'Failed to schedule snapshot persistence after leave')
         })
 
         return {
