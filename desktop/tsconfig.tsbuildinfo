@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/lobbyview.tsx","./src/components/loginview.tsx","./src/components/playingcard.tsx","./src/components/pokertableview.tsx","./src/lib/api.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/lobbyview.tsx","./src/components/loginview.tsx","./src/components/playingcard.tsx","./src/components/pokertableview.tsx","./src/lib/api.ts","./src/lib/sounds.ts"],"version":"5.9.3"}

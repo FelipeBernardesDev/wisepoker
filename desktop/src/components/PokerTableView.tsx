@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Coins, History, LogOut, Wifi, WifiOff } from 'lucide-react'
+import { Coins, History, LogOut, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react'
 import { desktopApi, getTableWsUrl, type HandHistoryItem, type PokerTable, type UserProfile } from '@/lib/api'
+import { soundManager, type SoundEffect } from '@/lib/sounds'
 import { PlayingCard } from './PlayingCard'
 
 interface PokerTableViewProps {
@@ -10,13 +11,22 @@ interface PokerTableViewProps {
 }
 
 function getSeatPosition(seatIndex: number, maxPlayers: number): { top: string; left: string } {
-  // Distribute seats evenly around an ellipse starting from bottom-center
-  const angle = (Math.PI / 2) + (2 * Math.PI * seatIndex) / maxPlayers
-  const rx = 42 // horizontal radius %
-  const ry = 37 // vertical radius %
+  const angle = Math.PI / 2 + (2 * Math.PI * seatIndex) / maxPlayers
+  const rx = 42
+  const ry = 37
   const left = 50 + rx * Math.cos(angle)
   const top = 50 + ry * Math.sin(angle)
   return { top: `${top}%`, left: `${left}%` }
+}
+
+const ACTION_SOUND: Record<string, SoundEffect> = {
+  FOLD: 'fold',
+  CHECK: 'check',
+  CALL: 'call',
+  BET: 'bet',
+  RAISE: 'raise',
+  ALL_IN: 'all-in',
+  TIMEOUT: 'fold',
 }
 
 export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewProps) {
@@ -25,6 +35,13 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
   const [wsConnected, setWsConnected] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [muted, setMuted] = useState(() => soundManager.isMuted())
+
+  // Asset fallback flags
+  const [feltImgFailed, setFeltImgFailed] = useState(false)
+  const [dealerImgFailed, setDealerImgFailed] = useState(false)
+  const [chipImgFailed, setChipImgFailed] = useState(false)
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false)
 
   // Buy-in modal
   const [buyInSeat, setBuyInSeat] = useState<number | null>(null)
@@ -39,6 +56,7 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
   const [hands, setHands] = useState<HandHistoryItem[]>([])
 
   const wsRef = useRef<WebSocket | null>(null)
+  const prevIsMyTurnRef = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -71,7 +89,13 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
         const msg = JSON.parse(event.data)
         if (msg.type === 'TABLE_CONNECTED' || msg.type === 'TABLE_STATE' || msg.type === 'TABLE_UPDATED') {
           setState(msg.state)
+        } else if (msg.type === 'HAND_DEALT') {
+          soundManager.play('deal')
+        } else if (msg.type === 'ACTION_EXECUTED') {
+          const sfx = ACTION_SOUND[msg.action?.type]
+          if (sfx) soundManager.play(sfx)
         } else if (msg.type === 'HAND_FINISHED') {
+          soundManager.play('win')
           const winnersText = (msg.winners ?? [])
             .map((w: any) => `Assento ${w.seat + 1} ganhou ${w.amount}`)
             .join(' • ')
@@ -111,6 +135,14 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
   )
   const myPlayer = mySeatIndex >= 0 ? players[mySeatIndex] : null
   const isMyTurn = state?.actionTo !== null && state?.actionTo !== undefined && state.actionTo === mySeatIndex
+
+  // Play alert sound when turn switches to local player
+  useEffect(() => {
+    if (isMyTurn && !prevIsMyTurnRef.current) {
+      soundManager.play('your-turn')
+    }
+    prevIsMyTurnRef.current = isMyTurn
+  }, [isMyTurn])
 
   const totalPot = useMemo(() => {
     if (!state?.pots || !Array.isArray(state.pots)) return 0
@@ -213,6 +245,14 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
 
         <div className="flex items-center gap-2">
           <button
+            onClick={() => setMuted(soundManager.toggleMute())}
+            title={muted ? 'Ativar som' : 'Silenciar som'}
+            className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+          >
+            {muted ? <VolumeX className="h-3.5 w-3.5 text-red-400" /> : <Volume2 className="h-3.5 w-3.5 text-emerald-400" />}
+          </button>
+
+          <button
             onClick={toggleHistory}
             className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
           >
@@ -247,12 +287,30 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
       {/* Poker Table Arena */}
       <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,_#18181b_0%,_#09090b_100%)] p-6">
         <div className="relative h-[460px] w-full max-w-[880px]">
-          {/* Outer Wooden Rail + Emerald Felt */}
-          <div className="absolute inset-8 rounded-[220px] border-[14px] border-amber-950/90 bg-[radial-gradient(ellipse_at_center,_#065f46_0%,_#064e3b_55%,_#022c22_100%)] shadow-[0_25px_70px_rgba(0,0,0,0.85),inset_0_0_40px_rgba(0,0,0,0.6)]">
-            <div className="flex h-full flex-col items-center justify-center">
+          {/* Outer Wooden Rail + Emerald Felt (with optional custom image) */}
+          <div className="absolute inset-8 overflow-hidden rounded-[220px] border-[14px] border-amber-950/90 bg-[radial-gradient(ellipse_at_center,_#065f46_0%,_#064e3b_55%,_#022c22_100%)] shadow-[0_25px_70px_rgba(0,0,0,0.85),inset_0_0_40px_rgba(0,0,0,0.6)]">
+            {!feltImgFailed && (
+              <img
+                src="./assets/table/table-felt.png"
+                alt=""
+                onError={() => setFeltImgFailed(true)}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              />
+            )}
+
+            <div className="relative z-10 flex h-full flex-col items-center justify-center">
               {/* Pot */}
-              <div className="mb-3 flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-black/45 px-4 py-1 text-xs font-bold text-amber-300">
-                <Coins className="h-3.5 w-3.5" />
+              <div className="mb-3 flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-black/55 px-4 py-1 text-xs font-bold text-amber-300">
+                {!chipImgFailed ? (
+                  <img
+                    src="./assets/table/chip.png"
+                    alt=""
+                    onError={() => setChipImgFailed(true)}
+                    className="h-4 w-4 object-contain"
+                  />
+                ) : (
+                  <Coins className="h-3.5 w-3.5" />
+                )}
                 Pote: {totalPot.toLocaleString('pt-BR')} {table?.currency ?? 'PLAY'}
               </div>
 
@@ -310,7 +368,7 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
 
                     {/* Player Box */}
                     <div
-                      className={`relative min-w-[126px] rounded-xl border px-3 py-2 text-center shadow-lg transition ${
+                      className={`relative flex min-w-[134px] items-center gap-2 rounded-xl border px-2.5 py-2 shadow-lg transition ${
                         isTurn
                           ? 'border-amber-400 bg-zinc-900 ring-2 ring-amber-400/40'
                           : p.folded
@@ -320,25 +378,53 @@ export function PokerTableView({ tableId, user, onCloseTable }: PokerTableViewPr
                               : 'border-zinc-700 bg-zinc-900/95'
                       }`}
                     >
-                      {isDealer && (
-                        <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-amber-300 bg-amber-500 text-[10px] font-black text-zinc-950 shadow">
-                          D
-                        </span>
+                      {!avatarImgFailed && (
+                        <img
+                          src="./assets/avatars/default-avatar.png"
+                          alt=""
+                          onError={() => setAvatarImgFailed(true)}
+                          className="h-8 w-8 rounded-full border border-zinc-700 object-cover"
+                        />
                       )}
-                      <div className="truncate text-xs font-bold text-white">{p.name}</div>
-                      <div className="text-[11px] font-semibold text-emerald-400">
-                        {Number(p.stack).toLocaleString('pt-BR')}
-                      </div>
-                      {p.allIn && (
-                        <div className="mt-0.5 text-[9px] font-black uppercase text-amber-400">
-                          ALL-IN
+
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="truncate text-xs font-bold text-white">{p.name}</div>
+                        <div className="text-[11px] font-semibold text-emerald-400">
+                          {Number(p.stack).toLocaleString('pt-BR')}
                         </div>
+                        {p.allIn && (
+                          <div className="text-[9px] font-black uppercase text-amber-400">
+                            ALL-IN
+                          </div>
+                        )}
+                      </div>
+
+                      {isDealer && (
+                        dealerImgFailed ? (
+                          <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-amber-300 bg-amber-500 text-[10px] font-black text-zinc-950 shadow">
+                            D
+                          </span>
+                        ) : (
+                          <img
+                            src="./assets/table/dealer-button.png"
+                            alt="D"
+                            onError={() => setDealerImgFailed(true)}
+                            className="absolute -right-2.5 -top-2.5 h-6 w-6 object-contain drop-shadow"
+                          />
+                        )
                       )}
                     </div>
 
                     {bet > 0 && (
-                      <div className="mt-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
-                        Aposta: {bet}
+                      <div className="mt-1 flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                        {!chipImgFailed && (
+                          <img
+                            src="./assets/table/chip.png"
+                            alt=""
+                            className="h-3 w-3 object-contain"
+                          />
+                        )}
+                        {bet}
                       </div>
                     )}
                   </div>
