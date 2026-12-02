@@ -4,6 +4,8 @@ node_modules/
 .env
 
 dist/
+dist-electron/
+release/
 build/
 
 /api/src/generated/prisma

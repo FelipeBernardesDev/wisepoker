@@ -1,0 +1,52 @@
+{
+  "name": "wisepoker-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "WisePoker Desktop Client (PokerStars-style Electron app)",
+  "main": "dist-electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "build:electron": "esbuild electron/main.ts --bundle --platform=node --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --external:electron --outfile=dist-electron/preload.cjs",
+    "dev:vite": "vite --port 5174",
+    "dev:electron": "wait-on http://localhost:5174 && electron .",
+    "dev": "pnpm run build:electron && concurrently \"pnpm run dev:vite\" \"pnpm run dev:electron\"",
+    "build": "pnpm run build:electron && tsc -b && vite build",
+    "dist": "pnpm run build && electron-builder"
+  },
+  "build": {
+    "appId": "com.wisepoker.desktop",
+    "productName": "WisePoker",
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.5.0",
+    "concurrently": "^9.1.2",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.12",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "wait-on": "^8.0.3"
+  }
+}
