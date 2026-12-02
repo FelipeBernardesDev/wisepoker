@@ -2,6 +2,7 @@ import { env } from './config/env.js'
 import { app } from './app.js'
 import { logger } from './lib/logger.js'
 import { startWorkers, stopWorkers } from './workers/index.js'
+import { recoverActiveTables } from './game/crash-recovery.js'
 
 async function start() {
     try {
@@ -12,6 +13,11 @@ async function start() {
 
         // Start BullMQ workers in the same process so they share TableManager memory
         startWorkers()
+
+        // Recover active tables from the database after crash/restart
+        recoverActiveTables().catch((err) => {
+            logger.error({ err }, 'Crash recovery failed — active tables may need manual restart')
+        })
 
         const shutdown = async () => {
             logger.info('Shutdown signal received, closing workers and HTTP server...')

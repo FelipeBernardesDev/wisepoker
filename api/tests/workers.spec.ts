@@ -6,6 +6,7 @@ import { processPersistSnapshot } from '../src/workers/persist-snapshot.worker.j
 import { processSettleHand } from '../src/workers/settle-hand.worker.js'
 import { processReconciliation } from '../src/workers/reconciliation.worker.js'
 import { processPlayerAction } from '../src/game/action-handler.js'
+import { recoverActiveTables } from '../src/game/crash-recovery.js'
 import { tableManager } from '../src/game/table-manager.js'
 import { prisma } from '../src/lib/prisma.js'
 import * as redisModule from '../src/lib/redis.js'
@@ -21,7 +22,12 @@ vi.mock('../src/lib/prisma.js', () => ({
     prisma: {
         table: {
             findUnique: vi.fn(),
+            findMany: vi.fn(),
             update: vi.fn(),
+        },
+        handHistory: {
+            findUnique: vi.fn(),
+            create: vi.fn(),
         },
         user: {
             findFirst: vi.fn(),
@@ -244,7 +250,11 @@ describe('Game Workers with Redlock & BullMQ', () => {
     })
 
     describe('HandHistoryWorker (game-hand-history)', () => {
-        it('should process hand history without duplicating financial settlement', async () => {
+        it('should persist hand history to database without duplicating financial settlement', async () => {
+            vi.mocked(prisma.table.findUnique).mockResolvedValueOnce({ id: 1 } as any)
+            vi.mocked(prisma.handHistory.findUnique).mockResolvedValueOnce(null)
+            vi.mocked(prisma.handHistory.create).mockResolvedValueOnce({ id: 1 } as any)
+
             const mockJob = {
                 data: {
                     tableId,
@@ -253,13 +263,72 @@ describe('Game Workers with Redlock & BullMQ', () => {
                     rakeAmount: 50,
                     currency: 'PLAY' as const,
                     winners: [{ seat: 0, amount: 950 }],
+                    board: ['Ah', 'Kd', '2c'],
+                    pots: [{ amount: 1000 }],
+                    players: [],
+                    actions: [],
                 },
             } as any
 
             await processHandHistory(mockJob)
 
+            expect(prisma.handHistory.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({
+                    tableId: 1,
+                    handId: 'hand-1',
+                    handNumber: 1,
+                    rakeAmount: 50,
+                    currency: 'PLAY',
+                }),
+            })
             // Financial settlement (rake + net changes) is handled exclusively by SettleHandWorker
             expect(prisma.$transaction).not.toHaveBeenCalled()
+        })
+
+        it('should skip persisting if hand history already exists (idempotency)', async () => {
+            vi.mocked(prisma.table.findUnique).mockResolvedValueOnce({ id: 1 } as any)
+            vi.mocked(prisma.handHistory.findUnique).mockResolvedValueOnce({ id: 10 } as any)
+
+            const mockJob = {
+                data: {
+                    tableId,
+                    handId: 'hand-1',
+                    handNumber: 1,
+                    rakeAmount: 0,
+                    currency: 'PLAY' as const,
+                    winners: [],
+                },
+            } as any
+
+            await processHandHistory(mockJob)
+
+            expect(prisma.handHistory.create).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('CrashRecovery (recoverActiveTables)', () => {
+        it('should restore active tables and schedule hand transition when >= 2 players', async () => {
+            vi.mocked(prisma.table.findMany).mockResolvedValueOnce([
+                {
+                    publicId: tableId,
+                    config: baseTable.config,
+                    currency: 'PLAY',
+                    state: {
+                        handNumber: 3,
+                        players: [
+                            { id: player1Id, name: 'P1', stack: 1200 },
+                            { id: player2Id, name: 'P2', stack: 800 },
+                        ],
+                    },
+                },
+            ] as any)
+
+            const recovered = await recoverActiveTables()
+
+            expect(recovered).toBe(1)
+            expect(tableManager.isPlayerSeated(tableId, player1Id)).toBe(true)
+            expect(tableManager.isPlayerSeated(tableId, player2Id)).toBe(true)
+            expect(queuesModule.scheduleHandTransition).toHaveBeenCalledWith({ tableId }, 3000)
         })
     })
 

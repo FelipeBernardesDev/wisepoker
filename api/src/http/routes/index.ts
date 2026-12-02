@@ -6,6 +6,7 @@ import { claimFreeChipsRoute, getWalletLedgerRoute, getWalletRoute } from './wal
 import {
     buyInRoute,
     createTableRoute,
+    getHandHistoryRoute,
     getTableRoute,
     getTableStateRoute,
     leaveTableRoute,
@@ -36,5 +37,6 @@ export async function routes(app: FastifyInstance) {
     await app.register(buyInRoute, { prefix: '/tables' })
     await app.register(leaveTableRoute, { prefix: '/tables' })
     await app.register(getTableStateRoute, { prefix: '/tables' })
+    await app.register(getHandHistoryRoute, { prefix: '/tables' })
     await app.register(tableWebSocketRoute, { prefix: '/tables' })
 }

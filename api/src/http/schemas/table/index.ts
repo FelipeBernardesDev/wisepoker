@@ -137,6 +137,35 @@ export const tableStateResponseSchema = z.object({
     state: z.record(z.string(), z.any()),
 })
 
+export const getHandHistoryQuerySchema = z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+})
+
+export const handHistoryItemSchema = z.object({
+    id: z.uuid(),
+    handId: z.string(),
+    handNumber: z.number().int(),
+    currency: tableCurrencySchema,
+    rakeAmount: z.number().int(),
+    board: z.any().nullable(),
+    pots: z.any().nullable(),
+    winners: z.any(),
+    players: z.any(),
+    actions: z.any().nullable(),
+    createdAt: z.date(),
+})
+
+export const getHandHistoryResponseSchema = z.object({
+    hands: z.array(handHistoryItemSchema),
+    pagination: z.object({
+        page: z.number(),
+        limit: z.number(),
+        total: z.number(),
+        totalPages: z.number(),
+    }),
+})
+
 export type CreateTableInput = z.infer<typeof createTableSchema>
 export type TableConfig = z.infer<typeof tableConfigSchema>
 export type TableResponse = z.infer<typeof tableResponseSchema>
@@ -150,3 +179,5 @@ export type BuyInBody = z.infer<typeof buyInBodySchema>
 export type BuyInResponse = z.infer<typeof buyInResponseSchema>
 export type LeaveTableResponse = z.infer<typeof leaveTableResponseSchema>
 export type TableStateResponse = z.infer<typeof tableStateResponseSchema>
+export type GetHandHistoryQuery = z.infer<typeof getHandHistoryQuerySchema>
+export type GetHandHistoryResponse = z.infer<typeof getHandHistoryResponseSchema>

@@ -36,6 +36,10 @@ export interface HandHistoryJobData {
     rakeAmount: number
     currency: 'PLAY' | 'USD'
     winners: HandWinnerInfo[]
+    board?: any[]
+    pots?: any[]
+    players?: any[]
+    actions?: any[]
     summary?: Record<string, any>
 }
 

@@ -338,6 +338,22 @@ export async function leaveTableService({ tableId, userId }: LeaveTableInput) {
         throw new BadRequestError('Player is not seated at this table')
     }
 
+    // Prevent leaving during an active hand where this player is involved
+    const config = table.config as unknown as TableConfig
+    const view = tableManager.getView(tableId, config)
+    if (view.actionTo !== null && view.actionTo !== undefined && view.handNumber > 0) {
+        // Check if this player is still active in the current hand
+        const playerSeat = view.players.findIndex(
+            (p) => p !== null && p !== undefined && p.id === userId,
+        )
+        const isActiveInHand = view.activePlayers?.includes(playerSeat) ?? true
+        if (isActiveInHand) {
+            throw new BadRequestError(
+                'Cannot leave the table during an active hand. Wait for the hand to finish or fold first.',
+            )
+        }
+    }
+
     const cashOutAmount = seatedPlayer.stack
 
     return await prisma.$transaction(async (tx) => {
@@ -478,5 +494,67 @@ export async function getTableStateService({ tableId, userId }: GetTableStateInp
             currency: table.currency,
         },
         state,
+    }
+}
+
+export interface GetHandHistoryInput {
+    tableId: string
+    page?: number
+    limit?: number
+}
+
+export async function getHandHistoryService({ tableId, page = 1, limit = 20 }: GetHandHistoryInput) {
+    const table = await prisma.table.findUnique({
+        where: { publicId: tableId },
+        select: { id: true, publicId: true },
+    })
+
+    if (!table) {
+        throw new NotFoundError('Table not found')
+    }
+
+    const [hands, total] = await Promise.all([
+        prisma.handHistory.findMany({
+            where: { tableId: table.id },
+            orderBy: { handNumber: 'desc' },
+            skip: (page - 1) * limit,
+            take: limit,
+            select: {
+                publicId: true,
+                handId: true,
+                handNumber: true,
+                currency: true,
+                rakeAmount: true,
+                board: true,
+                pots: true,
+                winners: true,
+                players: true,
+                actions: true,
+                createdAt: true,
+            },
+        }),
+        prisma.handHistory.count({ where: { tableId: table.id } }),
+    ])
+
+    return {
+        hands: hands.map((h) => ({
+            id: h.publicId,
+            handId: h.handId,
+            handNumber: h.handNumber,
+            currency: h.currency,
+            rakeAmount: h.rakeAmount,
+            board: h.board,
+            pots: h.pots,
+            winners: h.winners,
+            players: h.players,
+            actions: h.actions,
+            createdAt: h.createdAt,
+        })),
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit),
+        },
     }
 }

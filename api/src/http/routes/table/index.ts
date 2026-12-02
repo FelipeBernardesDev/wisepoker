@@ -1,6 +1,7 @@
 import {
     buyInController,
     createTableController,
+    getHandHistoryController,
     getTableController,
     getTableStateController,
     leaveTableController,
@@ -15,6 +16,8 @@ import {
     buyInResponseSchema,
     createTableResponseSchema,
     createTableSchema,
+    getHandHistoryQuerySchema,
+    getHandHistoryResponseSchema,
     getTableParamsSchema,
     getTableResponseSchema,
     leaveTableResponseSchema,
@@ -255,6 +258,46 @@ export async function getTableStateRoute(app: FastifyInstance) {
             },
         },
         getTableStateController,
+    )
+}
+
+export async function getHandHistoryRoute(app: FastifyInstance) {
+    app.withTypeProvider<ZodTypeProvider>().get(
+        '/:id/hands',
+        {
+            onRequest: [app.authenticate],
+            preHandler: [authorize('read', 'Table')],
+            config: {
+                rateLimit: {
+                    max: 60,
+                    timeWindow: '1 minute',
+                    keyGenerator: (request) => request.user.sub,
+                },
+            },
+            schema: {
+                tags: ['Tables'],
+                summary: 'Get hand history for a poker table',
+                description:
+                    'Retrieve paginated hand history records (board, pots, winners, actions) for a poker table.',
+                security: [
+                    {
+                        cookieAuth: [],
+                    },
+                ],
+                params: getTableParamsSchema,
+                querystring: getHandHistoryQuerySchema,
+                response: {
+                    200: getHandHistoryResponseSchema,
+                    400: errorResponseSchema,
+                    401: errorResponseSchema,
+                    403: errorResponseSchema,
+                    404: errorResponseSchema,
+                    429: errorResponseSchema,
+                    500: errorResponseSchema,
+                },
+            },
+        },
+        getHandHistoryController,
     )
 }
 

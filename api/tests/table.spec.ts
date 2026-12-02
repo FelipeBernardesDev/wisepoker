@@ -876,5 +876,31 @@ describe('Table Service', () => {
                 expect.stringContaining('"type":"PLAYER_LEFT"'),
             )
         })
+
+        it('should reject leaveTableService when player is active in an ongoing hand', async () => {
+            tableManager.sitPlayer(
+                tableId,
+                0,
+                { id: userId, name: 'Player1' },
+                1000,
+                baseTable.config as any,
+            )
+            tableManager.sitPlayer(
+                tableId,
+                1,
+                { id: '44444444-4444-4444-8444-444444444444', name: 'Player2' },
+                1000,
+                baseTable.config as any,
+            )
+
+            const engine = tableManager.getOrCreateEngine(tableId, baseTable.config as any)
+            engine.deal()
+
+            vi.mocked(prisma.table.findUnique).mockResolvedValueOnce(baseTable as any)
+
+            await expect(leaveTableService({ tableId, userId })).rejects.toThrow(
+                'Cannot leave the table during an active hand',
+            )
+        })
     })
 })

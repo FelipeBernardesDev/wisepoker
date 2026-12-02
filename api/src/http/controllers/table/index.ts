@@ -2,6 +2,7 @@ import {
     BuyInBody,
     BuyInParams,
     CreateTableInput,
+    GetHandHistoryQuery,
     GetTableParams,
     ListTablesQuery,
     TableConfig,
@@ -9,6 +10,7 @@ import {
 import {
     buyInService,
     createTableService,
+    getHandHistoryService,
     getTableService,
     getTableStateService,
     leaveTableService,
@@ -117,6 +119,25 @@ export async function getTableStateController(
     const result = await getTableStateService({
         tableId,
         userId,
+    })
+
+    return reply.status(200).send(result)
+}
+
+export async function getHandHistoryController(
+    request: FastifyRequest<{
+        Params: GetTableParams
+        Querystring: GetHandHistoryQuery
+    }>,
+    reply: FastifyReply,
+) {
+    const { id: tableId } = request.params
+    const { page, limit } = request.query
+
+    const result = await getHandHistoryService({
+        tableId,
+        page,
+        limit,
     })
 
     return reply.status(200).send(result)

@@ -227,6 +227,12 @@ export async function handleHandFinished(
                 hand: w.hand ? JSON.stringify(w.hand) : null,
                 handRank: w.handRank ?? null,
             })),
+            board: view.board ?? [],
+            pots: view.pots ?? [],
+            players: view.players?.map((p: any) =>
+                p ? { id: p.id, name: p.name, seat: view.players.indexOf(p), stack: p.stack } : null,
+            ) ?? [],
+            actions: view.actionHistory ?? [],
         }),
 
         // 3. Write-behind snapshot persistence (Redis + PostgreSQL)

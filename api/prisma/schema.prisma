@@ -146,9 +146,36 @@ model Table {
   // Snapshot da mesa para recuperação em caso de reinício (write-behind)
   state Json?
 
+  hands HandHistory[]
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([status])
   @@map("tables")
+}
+
+model HandHistory {
+  id       Int    @id @default(autoincrement())
+  publicId String @unique @default(uuid()) @map("public_id") @db.Uuid
+
+  tableId Int   @map("table_id")
+  table   Table @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  handId     String @unique @map("hand_id")
+  handNumber Int    @map("hand_number")
+
+  currency   Currency @default(PLAY)
+  rakeAmount Int      @default(0) @map("rake_amount")
+
+  board   Json? // Array of community cards
+  pots    Json? // Final pot breakdown
+  winners Json  // Array of { seat, amount, hand, handRank }
+  players Json  // Array of players at start of hand with seats and stacks
+  actions Json? // Action history for replay
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([tableId])
+  @@map("hand_histories")
 }
